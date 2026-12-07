@@ -27,8 +27,6 @@ import (
 //go:embed schema/*.cue
 var schemaFS embed.FS
 
-// calver is the candy's identity CalVer (advertised over Describe).
-
 // NewProvider returns the alias command provider for in-proc registration (compiled-in) or
 // out-of-proc serving.
 func NewProvider() pb.ProviderServer { return &provider{} }
@@ -40,7 +38,8 @@ func NewProvider() pb.ProviderServer { return &provider{} }
 // plugin presents, even where a command's args are pass-through CLI tokens rather than a structured
 // plugin_input (so the capability carries no InputDef).
 func NewMeta() pb.PluginMetaServer {
-	return sdk.NewMeta([]sdk.ProvidedCapability{{Class: "command", Word: "alias"}},
+	return sdk.NewMeta(
+		[]sdk.ProvidedCapability{{Class: "command", Word: "alias"}},
 		schemaFS)
 }
 
