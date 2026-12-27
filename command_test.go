@@ -1,0 +1,257 @@
+package alias
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/opencharly/sdk"
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+)
+
+// servePlugin serves srv on an in-memory gRPC connection, as core does over the plugin socket (D-PROTO-2).
+func servePlugin(t *testing.T, srv pb.CharlyServer) pb.CharlyClient {
+	t.Helper()
+	l := bufconn.Listen(1 << 20)
+	s := grpc.NewServer()
+	pb.RegisterCharlyServer(s, srv)
+	go func() { _ = s.Serve(l) }()
+	t.Cleanup(s.Stop)
+	conn, err := grpc.NewClient("passthrough:///plugin", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return l.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return pb.NewCharlyClient(conn)
+}
+
+type runResult struct {
+	stdout, stderr string
+	exit           int
+	err            error
+}
+
+// callRun calls the `run` row of the plugin's Charly service with one #RunInput frame, as core does.
+func callRun(t *testing.T, client pb.CharlyClient, key, input string) runResult {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stream, err := client.Run(ctx)
+	if err != nil {
+		return runResult{err: err}
+	}
+	id := strings.Repeat("a", 32)
+	header := `{"call_id":"` + id + `","key":"` + key + `","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`
+	if err := stream.Send(&pb.TerminalFrame{HeaderJson: []byte(header), CallId: id, InputJson: []byte(input)}); err != nil {
+		return runResult{err: err}
+	}
+	if err := stream.CloseSend(); err != nil {
+		return runResult{err: err}
+	}
+	r := runResult{}
+	for {
+		frame, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return r
+		}
+		if err != nil {
+			r.err = err
+			return r
+		}
+		var m struct {
+			Chunk *struct {
+				Stream string `json:"stream"`
+				Data   []byte `json:"data"`
+			} `json:"chunk"`
+			Exit *struct {
+				Status int `json:"exit_status"`
+			} `json:"exit"`
+		}
+		if err := json.Unmarshal(frame.GetStreamJson(), &m); err != nil {
+			r.err = err
+			return r
+		}
+		switch {
+		case m.Chunk != nil && m.Chunk.Stream == "stdout":
+			r.stdout += string(m.Chunk.Data)
+		case m.Chunk != nil && m.Chunk.Stream == "stderr":
+			r.stderr += string(m.Chunk.Data)
+		case m.Exit != nil:
+			r.exit = m.Exit.Status
+		}
+	}
+}
+
+// TestDescribeNamesModuleAndSubcommand pins D-PROTO-5: describe names the module and the methods per
+// key, and nothing else.
+func TestDescribeNamesModuleAndSubcommand(t *testing.T) {
+	out, err := NewServer().Describe(context.Background(), &pb.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out.GetDescribe(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"module": "github.com/opencharly/plugin-alias",
+		"method": map[string]any{"subcommand": map[string]any{"alias": []any{"run"}}},
+	}
+	rawWant, _ := json.Marshal(want)
+	rawGot, _ := json.Marshal(got)
+	if !bytes.Equal(rawGot, rawWant) {
+		t.Fatalf("describe answered %s, want %s", rawGot, rawWant)
+	}
+}
+
+// TestRunRowListsInstalledAliases drives the real gRPC `run` row of `subcommand:alias` through
+// sdk.ServeCommandTable, reading the arguments core parsed from #AliasSubcommand.
+func TestRunRowListsInstalledAliases(t *testing.T) {
+	client := servePlugin(t, NewServer())
+	dir := t.TempDir()
+	if err := writeAliasScript(dir, "ollama", "web", "ollama"); err != nil {
+		t.Fatal(err)
+	}
+	r := callRun(t, client, "subcommand:alias", `{"config":{"list":{"dest":"`+dir+`"}},"directory":"/srv"}`)
+	if r.err != nil || r.exit != 0 {
+		t.Fatalf("run: err=%v exit=%d stderr=%q", r.err, r.exit, r.stderr)
+	}
+	if r.stdout != "ollama\tweb\tollama\n" {
+		t.Fatalf("stdout = %q", r.stdout)
+	}
+}
+
+func TestRunRowListJSON(t *testing.T) {
+	client := servePlugin(t, NewServer())
+	dir := t.TempDir()
+	if err := writeAliasScript(dir, "ollama", "web", "ollama"); err != nil {
+		t.Fatal(err)
+	}
+	r := callRun(t, client, "subcommand:alias", `{"config":{"list":{"dest":"`+dir+`"}},"directory":"/srv","format":"json"}`)
+	if r.err != nil || r.exit != 0 {
+		t.Fatalf("run: err=%v exit=%d stderr=%q", r.err, r.exit, r.stderr)
+	}
+	var got []AliasInfo
+	if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+		t.Fatalf("json output %q: %v", r.stdout, err)
+	}
+	if len(got) != 1 || got[0] != (AliasInfo{Name: "ollama", Deployment: "web", Command: "ollama"}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRunRowRemoveAndUninstall(t *testing.T) {
+	client := servePlugin(t, NewServer())
+	dir := t.TempDir()
+	if err := writeAliasScript(dir, "ollama", "web", "ollama"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAliasScript(dir, "jq", "web", "jq"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAliasScript(dir, "other", "db", "psql"); err != nil {
+		t.Fatal(err)
+	}
+	r := callRun(t, client, "subcommand:alias", `{"config":{"remove":{"name":"ollama","dest":"`+dir+`"}},"directory":"/srv"}`)
+	if r.err != nil || r.exit != 0 {
+		t.Fatalf("remove: err=%v exit=%d stderr=%q", r.err, r.exit, r.stderr)
+	}
+	r = callRun(t, client, "subcommand:alias", `{"config":{"uninstall":{"deployment":"web","dest":"`+dir+`"}},"directory":"/srv"}`)
+	if r.err != nil || r.exit != 0 {
+		t.Fatalf("uninstall: err=%v exit=%d stderr=%q", r.err, r.exit, r.stderr)
+	}
+	aliases, err := listAliasScripts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(aliases) != 1 || aliases[0].Name != "other" {
+		t.Fatalf("remaining aliases = %+v", aliases)
+	}
+}
+
+// TestRunRowRefusesAnUnknownSubcommand: sdk.ServeCommandTable refuses a config naming no row.
+func TestRunRowRefusesAnUnknownSubcommand(t *testing.T) {
+	client := servePlugin(t, NewServer())
+	r := callRun(t, client, "subcommand:alias", `{"config":{"nope":{}},"directory":"/srv"}`)
+	if r.err == nil {
+		t.Fatalf("an unknown subcommand was accepted: %+v", r)
+	}
+}
+
+// fakeHost is the host service core gives a command: answers `get local_document` and `get node`.
+type fakeHost struct {
+	pb.UnimplementedCharlyServer
+	doc   []byte
+	nodes spec.NodeSet
+}
+
+func (f *fakeHost) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
+	var key spec.StoreKeyWire
+	if err := json.Unmarshal(in.GetGet(), &key); err != nil {
+		return nil, err
+	}
+	var val spec.StoreValueWire
+	switch {
+	case key.LocalDocument != nil:
+		val.LocalDocument = &spec.LocalDocument{
+			Content: spec.Base64(base64.StdEncoding.EncodeToString(f.doc)),
+			Read:    spec.Digest("sha256:" + strings.Repeat("0", 64)),
+		}
+	case key.Node != nil:
+		nodes := f.nodes
+		val.Node = &nodes
+	default:
+		return nil, fmt.Errorf("unexpected store key %s", in.GetGet())
+	}
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.GetOutput{Get: raw}, nil
+}
+
+// hostContext returns a context carrying the in-proc host executor of fake, as core hands a
+// compiled-in command (D-PROTO-13).
+func hostContext(t *testing.T, fake *fakeHost) context.Context {
+	t.Helper()
+	client := servePlugin(t, fake)
+	exec := sdk.NewInProcExecutor(client, "")
+	return sdk.ContextWithExecutor(context.Background(), exec)
+}
+
+// sampleHost is a local document with one pod deployment over a box, and the candy nodes of the load.
+func sampleHost() *fakeHost {
+	doc := []byte("web:\n  pod:\n    description: web\n    from: mybox\n")
+	nodes := spec.NodeSet{
+		"base": {Identity: "base", Kind: "candy", Body: spec.Opaque{
+			"description": "base", "alias": map[string]any{"ll": map[string]any{}, "o": map[string]any{"command": "llama"}},
+		}},
+		"dep": {Identity: "dep", Kind: "candy", Body: spec.Opaque{
+			"description": "dep", "alias": map[string]any{"dep-tool": map[string]any{"command": "dt"}},
+		}},
+		"mybox": {Identity: "mybox", Kind: "candy",
+			Reference: map[string]spec.Ref{"base": "base", "dep": "dep"},
+			Body: spec.Opaque{
+				"description": "mybox", "from": "base", "require": []any{"dep"},
+				"alias": map[string]any{"o": map[string]any{"command": "ollama"}, "own": map[string]any{}},
+				"inner": map[string]any{"description": "inner"},
+			}},
+		"mybox.inner": {Identity: "mybox.inner", Kind: "candy", Body: spec.Opaque{
+			"description": "inner", "alias": map[string]any{"inn": map[string]any{}},
+		}},
+	}
+	return &fakeHost{doc: doc, nodes: nodes}
+}

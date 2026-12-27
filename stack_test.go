@@ -1,0 +1,96 @@
+package alias
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/sdk"
+)
+
+// TestDeploymentAliasesWalkTheStackInOrder (D-CANDY-12, D-CANDY-2): the aliases of the box's stack merge
+// per key in stack order — from chain, required candies, inner candies, own fields — with `command`
+// defaulting to the alias's own name.
+func TestDeploymentAliasesWalkTheStackInOrder(t *testing.T) {
+	ctx := hostContext(t, sampleHost())
+	exec, err := sdk.ExecutorForInvoke(ctx, Module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := deploymentAliases(ctx, exec, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AliasInfo{
+		{Name: "dep-tool", Command: "dt"},
+		{Name: "inn", Command: "inn"},
+		{Name: "ll", Command: "ll"},
+		{Name: "o", Command: "ollama"},
+		{Name: "own", Command: "own"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("deploymentAliases(web) = %+v, want %+v", got, want)
+	}
+}
+
+func TestDeploymentAliasesUnknownDeployment(t *testing.T) {
+	ctx := hostContext(t, sampleHost())
+	exec, _ := sdk.ExecutorForInvoke(ctx, Module)
+	if _, err := deploymentAliases(ctx, exec, "nope"); err == nil {
+		t.Fatal("an unknown deployment must be an error")
+	}
+}
+
+// TestInstallWritesTheDeploymentAliases drives the `install` row end to end through the parsed arguments.
+func TestInstallWritesTheDeploymentAliases(t *testing.T) {
+	ctx := hostContext(t, sampleHost())
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	c := sdk.Command{Directory: "/srv", Stdout: &out, Stderr: &errOut}
+	if err := runAlias(ctx, c, aliasArgs{Install: &aliasInstall{Deployment: "web", Dest: dir}}); err != nil {
+		t.Fatal(err)
+	}
+	aliases, err := listAliasScripts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(aliases) != 5 {
+		t.Fatalf("installed %d aliases, want 5: %+v", len(aliases), aliases)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "o"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "exec charly cmd web ollama \"$@\"\n"; !strings.Contains(string(data), want) {
+		t.Fatalf("wrapper o = %q, want it to contain %q", data, want)
+	}
+	if errOut.Len() == 0 {
+		t.Errorf("install printed nothing to stderr")
+	}
+}
+
+// TestAddWritesOneExplicitAlias checks the deployment lookup for `add` and its refusal for a deployment
+// the local document does not have.
+func TestAddWritesOneExplicitAlias(t *testing.T) {
+	ctx := hostContext(t, sampleHost())
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	c := sdk.Command{Directory: "/srv", Stdout: &out, Stderr: &errOut}
+	if err := runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "myalias", Deployment: "web", Dest: dir}}); err != nil {
+		t.Fatal(err)
+	}
+	aliases, err := listAliasScripts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(aliases) != 1 || aliases[0] != (AliasInfo{Name: "myalias", Deployment: "web", Command: "myalias"}) {
+		t.Fatalf("aliases = %+v", aliases)
+	}
+	err = runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "x", Deployment: "missing", Dest: dir}})
+	if err == nil {
+		t.Fatal("add accepted a deployment the local document does not have")
+	}
+}

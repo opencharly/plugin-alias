@@ -1,154 +1,72 @@
 ---
 name: alias
 description: |-
-  Host command aliases, `charly alias add/remove/install/uninstall`, or wrapper scripts that run inside containers.
+  Host command aliases a deployment's stack declares: `charly alias install/add/list/remove/uninstall` and the wrapper scripts that run a command through `charly cmd <deployment>`.
 ---
 
-# Alias - Command Aliases
+# Alias — host command aliases
 
 ## Overview
 
-`charly alias` creates distrobox-style wrapper scripts in `~/.local/bin/` that transparently run commands inside containers. Typing the alias name on the host executes the command inside the container via `charly shell`.
+`charly alias` writes and manages host wrapper scripts for the command aliases a deployment's stack
+declares (D-CANDY-12). A candy's `alias:` maps a name to a command of a deployment of the box that
+composes it; the names of a stack merge per key, and `command` defaults to the alias's own name.
+Installing one is an explicit act on a host: the wrapper runs its command through
+`charly cmd <deployment> <command>` (D-CLI-3). No build and no deployment installs one.
 
-## Quick Reference
+## Commands
 
-| Action | Command | Description |
-|--------|---------|-------------|
-| Install defaults | `charly alias install <image>` | Create wrappers from candy/box config |
-| Uninstall all | `charly alias uninstall <image>` | Remove all wrappers for a box |
-| Add manually | `charly alias add <name> <image> [command]` | Create a single wrapper |
-| Remove one | `charly alias remove <name>` | Remove a single wrapper |
-| List all | `charly alias list` | Show all installed aliases |
+| Command | What it does |
+|---|---|
+| `charly alias install <deployment> [--dest DIR]` | Read the deployment from the local document, merge its stack's `alias:` maps, and write one wrapper per alias |
+| `charly alias add <name> <deployment> [command] [--dest DIR]` | Write one explicit wrapper for a command of a deployment |
+| `charly alias list [--dest DIR]` | List the installed wrappers (name, deployment, command) |
+| `charly alias remove <name> [--dest DIR]` | Remove one wrapper that carries the `# charly-alias` marker |
+| `charly alias uninstall <deployment> [--dest DIR]` | Remove every wrapper installed for a deployment |
 
-## How It Works
+`--dest` defaults to `~/.local/bin`. Every row prints JSON when `--format json` is asked (D-CLI-4).
 
-```bash
-charly alias install openclaw     # Creates ~/.local/bin/openclaw
-openclaw                      # Runs inside container transparently
-charly alias uninstall openclaw   # Removes wrapper
-```
+## Wrapper script
 
-### Wrapper Script Format
-
-`charly alias add` / `charly alias install` writes shell scripts to `~/.local/bin/`:
+`install` and `add` write one POSIX shell script to the destination:
 
 ```sh
 #!/bin/sh
 # charly-alias
-# image: openclaw
-# command: openclaw
-_charly_q(){ printf "'"; printf '%s' "$1" | sed "s/'/'\\\\''/g"; printf "' "; }
-c="openclaw"; for a in "$@"; do c="$c $(_charly_q "$a")"; done
-exec charly shell openclaw -c "$c"
+# deployment: web
+# command: ollama
+exec charly cmd web ollama "$@"
 ```
 
-Key details:
-- The `# charly-alias` marker enables safe list/delete scanning
-- `charly alias remove` verifies the marker before deleting
-- The `_charly_q()` helper properly single-quotes each argument (POSIX sh compatible)
-- Arguments are forwarded to `charly shell <image> -c "<command> <args>"`
+- `# charly-alias` lets `list`, `remove` and `uninstall` tell the wrappers apart from other files.
+- `# deployment:` and `# command:` carry the metadata `list` reads.
+- Every argument is forwarded to `charly cmd` as typed; `charly cmd <deployment>` reaches the tool
+  inside the deployment (D-CLI-3).
 
-## Declaration
+## Where the aliases come from
 
-### In a candy `charly.yml`
+`install` reads the machine's local document through the host `local_document` store (D-PROTO-19) to
+find the deployment node, and the candy nodes of the call's load through the host `node` store
+(D-PROTO-21). It walks the deployment's stack in D-CANDY-2 order — `from:` chain, required candies,
+inner candies, own fields — and merges the `alias:` maps per key (D-CANDY-12). `add` checks that the
+deployment exists in the local document. The plugin never reads an image label and never runs
+`charly shell`.
 
-Candy aliases require both `name` and `command`. In the compact node-form the `alias:` list is inline in the candy's kind value:
+## Declaring aliases
+
+In a candy:
 
 ```yaml
-ollama:
-  candy:
-    version: 2026.144.1531
-    description: Ollama LLM runtime + CLI.
+ollama-host:
+    description: A model server whose command line is reachable from the host.
+    from: arch.arch-image
+    package: [ollama]
     alias:
-      - name: ollama
-        command: ollama
-      - name: ollama-run
-        command: "ollama run"
+        ollama: {}
+        ollama-run: {command: ollama}
 ```
 
-### In a box `charly.yml`
+## When to use this skill
 
-Box-level aliases default `command` to `name` if omitted. Box-level aliases override candy aliases with the same name.
-
-```yaml
-my-app:
-  candy:
-    base: fedora
-    alias:
-      - name: myapp          # command defaults to "myapp"
-      - name: myctl
-        command: "myapp ctl"
-```
-
-### Collection
-
-`CollectImageAliases()` gathers aliases from the box's own candies (in dependency order) plus box-level config. **No base chain traversal** -- aliases are leaf-box specific (unlike volumes).
-
-Source: `candy/plugin-alias/alias.go` (moved from `charly/alias.go`), `charly/layers.go` (`AliasYAML`, `HasAliases`, `Aliases()`).
-
-## Commands
-
-### Install All Aliases for a Box
-
-```bash
-charly alias install openclaw
-# Created alias: openclaw -> openclaw (in openclaw)
-```
-
-Installs all aliases declared in the box's candies and box config.
-
-### Uninstall All Aliases for a Box
-
-```bash
-charly alias uninstall openclaw
-# Removed alias: openclaw
-```
-
-Removes all wrapper scripts that reference the box.
-
-### Add a Single Alias
-
-```bash
-charly alias add mycommand my-image                   # command = mycommand
-charly alias add mycommand my-image "custom command"   # explicit command
-```
-
-### Remove a Single Alias
-
-```bash
-charly alias remove mycommand
-```
-
-Only removes if the file contains the `# charly-alias` marker.
-
-### List All Aliases
-
-```bash
-charly alias list
-# NAME         IMAGE        COMMAND
-# openclaw     openclaw     openclaw
-# ollama       ollama       ollama
-```
-
-Scans `~/.local/bin/` for files with the `# charly-alias` marker.
-
-## Validation Rules
-
-- Candy aliases require both `name` and `command`
-- Alias names must match `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`
-- Duplicate alias names within a box are errors
-- Box-level alias `command` defaults to `name` if omitted
-
-## Cross-References
-
-- `/charly-build:pull` -- Prerequisite: fetch the image into local storage; handles remote refs (`@github.com/...`) and the `ErrImageNotLocal` recovery path
-
-- `/charly-core:shell` -- How aliases execute commands via `charly shell -c`
-- `/charly-image:layer` -- Declaring aliases in charly.yml
-- `/charly-image:image` -- Box-level alias overrides
-
-## When to Use This Skill
-
-**MUST be invoked** when the task involves host command aliases, charly alias commands, or wrapper scripts that run inside containers. Invoke this skill BEFORE reading source code or launching Explore agents.
-
-**Workflow position:** Post-deployment. Use after a service is running to create host command shortcuts.
+When a task involves `charly alias`, host command aliases, or the wrapper scripts that run commands
+through `charly cmd`.

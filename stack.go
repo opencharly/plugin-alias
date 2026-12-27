@@ -1,0 +1,263 @@
+package alias
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/spec"
+	"gopkg.in/yaml.v3"
+)
+
+// stack.go — where a deployment's aliases come from (D-CANDY-12): the machine's local document names the
+// deployment, and the `node` store answers the candy nodes of the load its box composes. Nothing here
+// reads an image label or shells into a box.
+
+// hostExecutor resolves the plugin-side host executor: in-proc from the call's context for the copy core
+// carries, or the host client of the inherited descriptor (D-PROTO-2, D-PROTO-13).
+func hostExecutor(ctx context.Context) (*sdk.Executor, error) {
+	exec, err := sdk.ExecutorForInvoke(ctx, Module)
+	if err != nil {
+		return nil, fmt.Errorf("reach the host service: %w", err)
+	}
+	return exec, nil
+}
+
+// readLocalDocument reads the machine's own document through the host `local_document` store (D-PROTO-19).
+func readLocalDocument(ctx context.Context, exec *sdk.Executor) ([]byte, error) {
+	val, err := exec.Get(ctx, spec.StoreKeyWire{LocalDocument: &struct{}{}})
+	if err != nil {
+		return nil, fmt.Errorf("read the local document: %w", err)
+	}
+	if val.LocalDocument == nil {
+		return nil, nil
+	}
+	data, err := base64.StdEncoding.DecodeString(string(val.LocalDocument.Content))
+	if err != nil {
+		return nil, fmt.Errorf("decode the local document: %w", err)
+	}
+	return data, nil
+}
+
+// deploymentKinds are the kind words a local document node names a deployment by.
+var deploymentKinds = map[string]bool{"pod": true, "vm": true, "kubernetes": true, "local": true, "agent": true}
+
+// findDeployment finds the node named name in the local document and returns its kind word and body.
+func findDeployment(doc []byte, name string) (string, map[string]any, error) {
+	nodes := map[string]any{}
+	if len(strings.TrimSpace(string(doc))) > 0 {
+		if err := yaml.Unmarshal(doc, &nodes); err != nil {
+			return "", nil, fmt.Errorf("parse the local document: %w", err)
+		}
+	}
+	raw, ok := nodes[name]
+	if !ok {
+		return "", nil, fmt.Errorf("%q is no node of the local document", name)
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return "", nil, fmt.Errorf("%q is no deployment of the local document", name)
+	}
+	for word, body := range m {
+		if deploymentKinds[word] {
+			b, _ := body.(map[string]any)
+			if b == nil {
+				b = map[string]any{}
+			}
+			return word, b, nil
+		}
+	}
+	return "", nil, fmt.Errorf("%q is no deployment of the local document", name)
+}
+
+// candyNodes reads every candy/box node of the call's load through the host `node` store (D-PROTO-21).
+func candyNodes(ctx context.Context, exec *sdk.Executor) (map[string]spec.LoadNode, error) {
+	val, err := exec.Get(ctx, spec.StoreKeyWire{Node: &spec.NodeKey{Kind: []spec.Word{"candy"}}})
+	if err != nil {
+		return nil, fmt.Errorf("read the nodes of the load: %w", err)
+	}
+	if val.Node == nil {
+		return map[string]spec.LoadNode{}, nil
+	}
+	return map[string]spec.LoadNode(*val.Node), nil
+}
+
+// stackResolver walks a deployment's stack and merges its `alias:` maps per key (D-CANDY-12) in D-CANDY-2
+// stack order.
+type stackResolver struct {
+	nodes   map[string]spec.LoadNode
+	aliases map[string]string
+	seen    map[string]bool
+}
+
+// deploymentAliases resolves the aliases the stack of deployment declares.
+func deploymentAliases(ctx context.Context, exec *sdk.Executor, deployment string) ([]AliasInfo, error) {
+	doc, err := readLocalDocument(ctx, exec)
+	if err != nil {
+		return nil, err
+	}
+	_, body, err := findDeployment(doc, deployment)
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := candyNodes(ctx, exec)
+	if err != nil {
+		return nil, err
+	}
+	r := &stackResolver{nodes: nodes, aliases: map[string]string{}, seen: map[string]bool{}}
+
+	// A deployment of a box names the box by `from:`; a local deployment composes its candies by `require:`
+	// (D-DOC-4).
+	if from, ok := body["from"].(string); ok && from != "" {
+		if name := r.byName(from); name != "" {
+			if err := r.walk(name); err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, fmt.Errorf("deployment %q: the box %q is not in the load", deployment, from)
+		}
+	}
+	for _, ref := range refList(body["require"]) {
+		if name := r.byName(ref); name != "" {
+			if err := r.walk(name); err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, fmt.Errorf("deployment %q: the candy %q is not in the load", deployment, ref)
+		}
+	}
+	for name, command := range aliasMap(body["alias"]) {
+		r.aliases[name] = command
+	}
+
+	names := make([]string, 0, len(r.aliases))
+	for name := range r.aliases {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]AliasInfo, 0, len(names))
+	for _, name := range names {
+		out = append(out, AliasInfo{Name: name, Command: r.aliases[name]})
+	}
+	return out, nil
+}
+
+// walk visits one node: first its `from:` chain, then the candies it requires, then its inner candies, and
+// last its own columns, so every candy enters the stack once, after every candy it requires (D-CANDY-2).
+func (r *stackResolver) walk(name string) error {
+	if r.seen[name] {
+		return nil
+	}
+	r.seen[name] = true
+	n, ok := r.nodes[name]
+	if !ok {
+		return fmt.Errorf("node %q is not in the load", name)
+	}
+	body := map[string]any(n.Body)
+	if from, ok := body["from"].(string); ok && from != "" {
+		if t := r.target(n, from); t != "" {
+			if err := r.walk(t); err != nil {
+				return err
+			}
+		}
+	}
+	for _, ref := range refList(body["require"]) {
+		t := r.target(n, ref)
+		if t == "" {
+			return fmt.Errorf("node %q: the candy %q it requires is not in the load", name, ref)
+		}
+		if err := r.walk(t); err != nil {
+			return err
+		}
+	}
+	for _, inner := range r.inners(name, body) {
+		if err := r.walk(inner); err != nil {
+			return err
+		}
+	}
+	for alias, command := range aliasMap(body["alias"]) {
+		r.aliases[alias] = command
+	}
+	return nil
+}
+
+// target resolves a reference written in n's body to the node's name in the load (D-ROLE-8).
+func (r *stackResolver) target(n spec.LoadNode, written string) string {
+	if t, ok := n.Reference[written]; ok && t != "" {
+		return string(t)
+	}
+	return r.byName(written)
+}
+
+// byName resolves a reference as written to a node of the load: the exact name in the load, or the one
+// node whose name in the load ends with `.<written>` (a namespaced import).
+func (r *stackResolver) byName(written string) string {
+	if _, ok := r.nodes[written]; ok {
+		return written
+	}
+	var matches []string
+	for name := range r.nodes {
+		if strings.HasSuffix(name, "."+written) {
+			matches = append(matches, name)
+		}
+	}
+	if len(matches) == 0 {
+		return ""
+	}
+	sort.Strings(matches)
+	return matches[0]
+}
+
+// inners are the inner candies of the node that the node store also holds, by their name in the load.
+func (r *stackResolver) inners(name string, body map[string]any) []string {
+	var out []string
+	for key := range body {
+		if _, ok := r.nodes[name+"."+key]; ok {
+			out = append(out, name+"."+key)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// refList reads a list of references (`require:`), or one reference written alone.
+func refList(v any) []string {
+	switch t := v.(type) {
+	case string:
+		if t == "" {
+			return nil
+		}
+		return []string{t}
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// aliasMap reads a node's `alias:` map (D-CANDY-12), each command defaulting to the alias's own name.
+func aliasMap(v any) map[string]string {
+	out := map[string]string{}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return out
+	}
+	for name, entry := range m {
+		command := name
+		if em, ok := entry.(map[string]any); ok {
+			if c, ok := em["command"].(string); ok && c != "" {
+				command = c
+			}
+		}
+		out[name] = command
+	}
+	return out
+}
