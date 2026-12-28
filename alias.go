@@ -120,12 +120,3 @@ func parseAliasScript(path string) (*AliasInfo, error) {
 
 	return &AliasInfo{Deployment: deployment, Command: command}, nil
 }
-
-// defaultAliasDir returns ~/.local/bin, creating it if needed.
-func defaultAliasDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return filepath.Join(os.Getenv("HOME"), ".local", "bin")
-	}
-	return filepath.Join(home, ".local", "bin")
-}

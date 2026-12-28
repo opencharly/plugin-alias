@@ -42,8 +42,8 @@ func (server) Run(stream pb.Charly_RunServer) error {
 	return sdk.ServeCommandTable(stream, "alias", runAlias)
 }
 
-// CLIMain is the command-mode entry when the binary is run directly, with no host service: rows that need the
-// host (add, install) refuse loudly; the local wrapper operations work.
+// CLIMain is the command-mode entry when the binary is run directly, with no host service: it refuses every row,
+// because the plugin serves the method table and has no direct CLI of its own.
 func CLIMain(args []string) int {
 	if err := runAliasCLI(context.Background(), args); err != nil {
 		fmt.Fprintln(os.Stderr, err)

@@ -110,9 +110,9 @@ func deploymentAliases(ctx context.Context, exec *sdk.Executor, deployment strin
 	r := &stackResolver{nodes: nodes, aliases: map[string]string{}, seen: map[string]bool{}}
 
 	// A deployment of a box names the box by `from:`; a local deployment composes its candies by `require:`
-	// (D-DOC-4).
+	// (D-DOC-4). The reference as written is the node's name in the load: no searching and no fallback.
 	if from, ok := body["from"].(string); ok && from != "" {
-		if name := r.byName(from); name != "" {
+		if name := r.loadName(from); name != "" {
 			if err := r.walk(name); err != nil {
 				return nil, err
 			}
@@ -121,7 +121,7 @@ func deploymentAliases(ctx context.Context, exec *sdk.Executor, deployment strin
 		}
 	}
 	for _, ref := range refList(body["require"]) {
-		if name := r.byName(ref); name != "" {
+		if name := r.loadName(ref); name != "" {
 			if err := r.walk(name); err != nil {
 				return nil, err
 			}
@@ -158,16 +158,18 @@ func (r *stackResolver) walk(name string) error {
 	}
 	body := map[string]any(n.Body)
 	if from, ok := body["from"].(string); ok && from != "" {
-		if t := r.target(n, from); t != "" {
-			if err := r.walk(t); err != nil {
-				return err
-			}
+		t := r.target(n, from)
+		if t == "" {
+			return fmt.Errorf("node %q: its from reference %q is not resolved by the load", name, from)
+		}
+		if err := r.walk(t); err != nil {
+			return err
 		}
 	}
 	for _, ref := range refList(body["require"]) {
 		t := r.target(n, ref)
 		if t == "" {
-			return fmt.Errorf("node %q: the candy %q it requires is not in the load", name, ref)
+			return fmt.Errorf("node %q: the candy %q it requires is not resolved by the load", name, ref)
 		}
 		if err := r.walk(t); err != nil {
 			return err
@@ -184,31 +186,22 @@ func (r *stackResolver) walk(name string) error {
 	return nil
 }
 
-// target resolves a reference written in n's body to the node's name in the load (D-ROLE-8).
+// target resolves a reference written in n's body to the node's name in the load by the load's own Reference map
+// (D-ROLE-8): no search and no fallback.
 func (r *stackResolver) target(n spec.LoadNode, written string) string {
 	if t, ok := n.Reference[written]; ok && t != "" {
 		return string(t)
 	}
-	return r.byName(written)
+	return ""
 }
 
-// byName resolves a reference as written to a node of the load: the exact name in the load, or the one
-// node whose name in the load ends with `.<written>` (a namespaced import).
-func (r *stackResolver) byName(written string) string {
+// loadName resolves a reference the local document writes to its node's name in the load: the name itself when
+// the load holds it, and nothing otherwise. No search and no fallback.
+func (r *stackResolver) loadName(written string) string {
 	if _, ok := r.nodes[written]; ok {
 		return written
 	}
-	var matches []string
-	for name := range r.nodes {
-		if strings.HasSuffix(name, "."+written) {
-			matches = append(matches, name)
-		}
-	}
-	if len(matches) == 0 {
-		return ""
-	}
-	sort.Strings(matches)
-	return matches[0]
+	return ""
 }
 
 // inners are the inner candies of the node that the node store also holds, by their name in the load.

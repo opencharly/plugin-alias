@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/opencharly/sdk"
 )
@@ -59,25 +61,54 @@ func runAlias(ctx context.Context, c sdk.Command, a aliasArgs) error {
 	if n != 1 {
 		return fmt.Errorf("alias: exactly one subcommand is needed, got %d", n)
 	}
+	dest := ""
 	switch {
 	case a.List != nil:
-		return listAliases(c, destOf(a.List.Dest))
+		dest = a.List.Dest
 	case a.Remove != nil:
-		return removeAlias(c, destOf(a.Remove.Dest), a.Remove.Name)
+		dest = a.Remove.Dest
 	case a.Uninstall != nil:
-		return uninstallAliases(c, destOf(a.Uninstall.Dest), a.Uninstall.Deployment)
+		dest = a.Uninstall.Dest
 	case a.Add != nil:
-		return addAlias(ctx, c, destOf(a.Add.Dest), a.Add)
+		dest = a.Add.Dest
+	case a.Install != nil:
+		dest = a.Install.Dest
+	}
+	dir, err := expandDest(dest)
+	if err != nil {
+		return err
+	}
+	switch {
+	case a.List != nil:
+		return listAliases(c, dir)
+	case a.Remove != nil:
+		return removeAlias(c, dir, a.Remove.Name)
+	case a.Uninstall != nil:
+		return uninstallAliases(c, dir, a.Uninstall.Deployment)
+	case a.Add != nil:
+		return addAlias(ctx, c, dir, a.Add)
 	default:
-		return installAliases(ctx, c, destOf(a.Install.Dest), a.Install.Deployment)
+		return installAliases(ctx, c, dir, a.Install.Deployment)
 	}
 }
 
-func destOf(dest string) string {
-	if dest != "" {
-		return dest
+// expandDest resolves the schema's dest default: "~" or "~/…" stands for the user's home directory. It holds no
+// default of its own: an empty dest is refused, and the schema's default fills it in through core (D-LAW-5).
+func expandDest(dest string) (string, error) {
+	if dest == "" {
+		return "", fmt.Errorf("alias: dest is empty; the schema's default is ~/.local/bin")
 	}
-	return defaultAliasDir()
+	if dest == "~" || strings.HasPrefix(dest, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("alias: home directory: %w", err)
+		}
+		if dest == "~" {
+			return home, nil
+		}
+		return filepath.Join(home, dest[2:]), nil
+	}
+	return dest, nil
 }
 
 func listAliases(c sdk.Command, dest string) error {

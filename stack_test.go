@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/spec"
 )
 
 // TestDeploymentAliasesWalkTheStackInOrder (D-CANDY-12, D-CANDY-2): the aliases of the box's stack merge
@@ -92,5 +93,24 @@ func TestAddWritesOneExplicitAlias(t *testing.T) {
 	err = runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "x", Deployment: "missing", Dest: dir}})
 	if err == nil {
 		t.Fatal("add accepted a deployment the local document does not have")
+	}
+}
+
+// TestAReferenceIsNotSearchedBySuffix proves a reference the load does not name exactly is an error, never a
+// suffix match (D-REF-2, C5).
+func TestAReferenceIsNotSearchedBySuffix(t *testing.T) {
+	host := sampleHost()
+	host.doc = []byte("web:\n  pod:\n    description: web\n    from: box\n")
+	nodes := spec.NodeSet{}
+	for k, n := range host.nodes {
+		nodes[k] = n
+	}
+	nodes["lib.box"] = nodes["mybox"]
+	delete(nodes, "mybox")
+	host.nodes = nodes
+	ctx := hostContext(t, host)
+	exec, _ := sdk.ExecutorForInvoke(ctx, Module)
+	if _, err := deploymentAliases(ctx, exec, "web"); err == nil {
+		t.Fatal("a reference to a node the load does not name exactly was resolved")
 	}
 }
