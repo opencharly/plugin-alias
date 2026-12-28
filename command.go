@@ -51,15 +51,8 @@ type aliasUninstall struct {
 // runAlias is the `run` row of `subcommand:alias`: it dispatches the one row core selected from the parsed
 // arguments.
 func runAlias(ctx context.Context, c sdk.Command, a aliasArgs) error {
-	n := 0
-	for _, set := range []bool{a.Add != nil, a.Install != nil, a.List != nil, a.Remove != nil, a.Uninstall != nil} {
-		if set {
-			n++
-		}
-	}
-	if n != 1 {
-		return fmt.Errorf("alias: exactly one subcommand is needed, got %d", n)
-	}
+	// sdk.ServeCommandTable accepts only a config naming exactly one row, so exactly one of the five
+	// arguments is set here.
 	exec, err := hostExecutor(ctx)
 	if err != nil {
 		return err

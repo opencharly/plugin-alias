@@ -216,6 +216,16 @@ func TestRunRowRefusesAnUnknownSubcommand(t *testing.T) {
 	}
 }
 
+// TestRunRowRefusesTwoCommands proves the one-row invariant of sdk.ServeCommandTable: a config naming two
+// rows is refused before runAlias is called.
+func TestRunRowRefusesTwoCommands(t *testing.T) {
+	client := serveAliasWithHost(t, &fakeHost{})
+	r := callRun(t, client, "subcommand:alias", `{"config":{"list":{},"remove":{"name":"x"}},"directory":"/srv"}`)
+	if r.err == nil {
+		t.Fatalf("a config naming two rows was accepted: %+v", r)
+	}
+}
+
 // fakeHost is the host service core gives a command: answers `get local_document` and `get node`.
 type fakeHost struct {
 	pb.UnimplementedCharlyServer
