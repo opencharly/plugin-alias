@@ -27,8 +27,8 @@ import "github.com/opencharly/spec/schema"
 	name!: schema.#Name
 	// The deployment the alias runs the command in.
 	deployment!: schema.#Name
-	// The command inside the deployment (default: the alias name).
-	command?: schema.#Name
+	// The command inside the deployment.
+	command!: schema.#Name
 	// Where the wrapper script is written.
 	dest: #AliasDest
 }

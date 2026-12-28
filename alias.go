@@ -76,7 +76,10 @@ func listAliasScripts(dir string) ([]AliasInfo, error) {
 
 		path := filepath.Join(dir, entry.Name())
 		info, err := parseAliasScript(path)
-		if err != nil || info == nil {
+		if err != nil {
+			return nil, err
+		}
+		if info == nil {
 			continue
 		}
 		info.Name = entry.Name()
@@ -88,13 +91,12 @@ func listAliasScripts(dir string) ([]AliasInfo, error) {
 
 // parseAliasScript reads a file and extracts alias metadata if it has the marker.
 func parseAliasScript(path string) (*AliasInfo, error) {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close() //nolint:errcheck
 
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(strings.NewReader(string(data)))
 	var hasMarker bool
 	var deployment, command string
 

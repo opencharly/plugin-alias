@@ -5,7 +5,7 @@ repo: opencharly/plugin-alias
 # A first-party command plugin whose candy is the repository root's charly.yml (DESIGN §4.1):
 # `module:` names the Go module that serves it, `provide:` is its manifest (the one word `alias`,
 # D-PROTO-5), and `need:` lists the host rows its command reads (D-ROLE-7): the local document
-# that names the deployment, and the candy nodes of the load that compose its stack.
+# that names the deployment, the candy nodes of the load that compose its stack, and the place a host path names on this host.
 plugin-alias:
     description: |-
         The plugin serving `subcommand:alias`, the `charly alias` command: the host command aliases a

@@ -80,7 +80,7 @@ func TestAddWritesOneExplicitAlias(t *testing.T) {
 	dir := t.TempDir()
 	var out, errOut bytes.Buffer
 	c := sdk.Command{Directory: "/srv", Stdout: &out, Stderr: &errOut}
-	if err := runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "myalias", Deployment: "web", Dest: dir}}); err != nil {
+	if err := runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "myalias", Deployment: "web", Command: "myalias", Dest: dir}}); err != nil {
 		t.Fatal(err)
 	}
 	aliases, err := listAliasScripts(dir)
@@ -90,7 +90,7 @@ func TestAddWritesOneExplicitAlias(t *testing.T) {
 	if len(aliases) != 1 || aliases[0] != (AliasInfo{Name: "myalias", Deployment: "web", Command: "myalias"}) {
 		t.Fatalf("aliases = %+v", aliases)
 	}
-	err = runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "x", Deployment: "missing", Dest: dir}})
+	err = runAlias(ctx, c, aliasArgs{Add: &aliasAdd{Name: "x", Deployment: "missing", Command: "x", Dest: dir}})
 	if err == nil {
 		t.Fatal("add accepted a deployment the local document does not have")
 	}
@@ -115,6 +115,46 @@ func TestAReferenceIsNotSearchedBySuffix(t *testing.T) {
 	}
 }
 
+// TestDeploymentFromASourceHasNoAliases proves a deployment whose from: names a source carries no aliases and
+// is not an error (D-VAL-2, D-CANDY-12).
+func TestDeploymentFromASourceHasNoAliases(t *testing.T) {
+	host := sampleHost()
+	host.doc = []byte("web:\n  pod:\n    description: web\n    from: ubuntu-source\n")
+	host.nodes = spec.NodeSet{"ubuntu-source": {Identity: "ubuntu-source", Kind: "source", Body: spec.Opaque{}}}
+	ctx := hostContext(t, host)
+	exec, _ := sdk.ExecutorForInvoke(ctx, Module)
+	got, err := deploymentAliases(ctx, exec, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("deploymentAliases(web) = %+v, want none", got)
+	}
+}
+
+// TestDeploymentFromAnInstanceFollowsItsBox proves a deployment whose from: is an instance of another
+// deployment follows that instance's from: chain to its box (D-VAL-2, D-DEP-9).
+func TestDeploymentFromAnInstanceFollowsItsBox(t *testing.T) {
+	host := sampleHost()
+	host.doc = []byte("web:\n  pod:\n    description: web\n    from: base-instance\n")
+	nodes := spec.NodeSet{}
+	for k, n := range host.nodes {
+		nodes[k] = n
+	}
+	nodes["base-instance"] = spec.LoadNode{Identity: "base-instance", Kind: "pod",
+		Reference: map[string]spec.Ref{"mybox": "mybox"}, Body: spec.Opaque{"description": "inst", "from": "mybox"}}
+	host.nodes = nodes
+	ctx := hostContext(t, host)
+	exec, _ := sdk.ExecutorForInvoke(ctx, Module)
+	got, err := deploymentAliases(ctx, exec, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("deploymentAliases(web) = %+v, want the five aliases of mybox's stack", got)
+	}
+}
+
 // TestFromChainEndsAtASource proves a box whose from: chain ends at a source (a node of another kind, absent from
 // the candy node set) still installs: the source carries no aliases and ends that branch (D-VAL-2, D-PROTO-21).
 func TestFromChainEndsAtASource(t *testing.T) {
@@ -132,6 +172,7 @@ func TestFromChainEndsAtASource(t *testing.T) {
 	base.Body = body
 	base.Reference = map[string]spec.Ref{"ubuntu-source": "ubuntu-source"}
 	nodes["base"] = base
+	nodes["ubuntu-source"] = spec.LoadNode{Identity: "ubuntu-source", Kind: "source", Body: spec.Opaque{}}
 	host.nodes = nodes
 	ctx := hostContext(t, host)
 	exec, err := sdk.ExecutorForInvoke(ctx, Module)

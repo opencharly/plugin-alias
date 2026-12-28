@@ -1,29 +1,30 @@
 package alias
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
+
+	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/spec"
 )
 
-// TestExpandDestResolvesTheSchemaDefault pins that the default is the schema's (`~/.local/bin`), expanded here,
-// and that an empty value has no hidden fallback (D-LAW-5).
-func TestExpandDestResolvesTheSchemaDefault(t *testing.T) {
-	home, err := os.UserHomeDir()
+// TestResolveDestUsesTheHostPathStore pins D-PROTO-24: dest is resolved through core's host_path store, never
+// from the plugin's environment, and an empty dest is refused (the default belongs to the schema, D-LAW-5).
+func TestResolveDestUsesTheHostPathStore(t *testing.T) {
+	dir := t.TempDir()
+	fake := &fakeHost{hostPaths: map[spec.HostPath]spec.Directory{"~/.local/bin": spec.Directory(dir)}}
+	ctx := hostContext(t, fake)
+	exec, err := sdk.ExecutorForInvoke(ctx, Module)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := expandDest("~/.local/bin")
+	got, err := resolveDest(ctx, exec, "~/.local/bin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(home, ".local", "bin"); got != want {
-		t.Errorf("expandDest(~/.local/bin) = %q, want %q", got, want)
+	if got != dir {
+		t.Errorf("resolveDest(~/.local/bin) = %q, want the host_path store's %q", got, dir)
 	}
-	if got, err := expandDest("/opt/bin"); err != nil || got != "/opt/bin" {
-		t.Errorf("expandDest(/opt/bin) = %q, %v", got, err)
-	}
-	if _, err := expandDest(""); err == nil {
+	if _, err := resolveDest(ctx, exec, ""); err == nil {
 		t.Error("an empty dest must be refused: the default belongs to the schema")
 	}
 }

@@ -38,6 +38,31 @@ func servePlugin(t *testing.T, srv pb.CharlyServer) pb.CharlyClient {
 	return pb.NewCharlyClient(conn)
 }
 
+// ctxRun carries a call context into a served plugin's Run row, as core's in-proc dispatch threads its executor
+// into the call's context.
+type ctxRun struct {
+	pb.Charly_RunServer
+	ctx context.Context
+}
+
+func (c ctxRun) Context() context.Context { return c.ctx }
+
+// hostRunServer serves the plugin's rows with the host executor on the context of Run.
+type hostRunServer struct {
+	pb.CharlyServer
+	ctx context.Context
+}
+
+func (s hostRunServer) Run(stream pb.Charly_RunServer) error {
+	return s.CharlyServer.Run(ctxRun{Charly_RunServer: stream, ctx: s.ctx})
+}
+
+// serveAliasWithHost serves the alias server with fake as its host service.
+func serveAliasWithHost(t *testing.T, fake *fakeHost) pb.CharlyClient {
+	t.Helper()
+	return servePlugin(t, hostRunServer{CharlyServer: NewServer(), ctx: hostContext(t, fake)})
+}
+
 type runResult struct {
 	stdout, stderr string
 	exit           int
@@ -120,7 +145,7 @@ func TestDescribeNamesModuleAndSubcommand(t *testing.T) {
 // TestRunRowListsInstalledAliases drives the real gRPC `run` row of `subcommand:alias` through
 // sdk.ServeCommandTable, reading the arguments core parsed from #AliasSubcommand.
 func TestRunRowListsInstalledAliases(t *testing.T) {
-	client := servePlugin(t, NewServer())
+	client := serveAliasWithHost(t, &fakeHost{})
 	dir := t.TempDir()
 	if err := writeAliasScript(dir, "ollama", "web", "ollama"); err != nil {
 		t.Fatal(err)
@@ -135,7 +160,7 @@ func TestRunRowListsInstalledAliases(t *testing.T) {
 }
 
 func TestRunRowListJSON(t *testing.T) {
-	client := servePlugin(t, NewServer())
+	client := serveAliasWithHost(t, &fakeHost{})
 	dir := t.TempDir()
 	if err := writeAliasScript(dir, "ollama", "web", "ollama"); err != nil {
 		t.Fatal(err)
@@ -154,7 +179,7 @@ func TestRunRowListJSON(t *testing.T) {
 }
 
 func TestRunRowRemoveAndUninstall(t *testing.T) {
-	client := servePlugin(t, NewServer())
+	client := serveAliasWithHost(t, &fakeHost{})
 	dir := t.TempDir()
 	if err := writeAliasScript(dir, "ollama", "web", "ollama"); err != nil {
 		t.Fatal(err)
@@ -184,7 +209,7 @@ func TestRunRowRemoveAndUninstall(t *testing.T) {
 
 // TestRunRowRefusesAnUnknownSubcommand: sdk.ServeCommandTable refuses a config naming no row.
 func TestRunRowRefusesAnUnknownSubcommand(t *testing.T) {
-	client := servePlugin(t, NewServer())
+	client := serveAliasWithHost(t, &fakeHost{})
 	r := callRun(t, client, "subcommand:alias", `{"config":{"nope":{}},"directory":"/srv"}`)
 	if r.err == nil {
 		t.Fatalf("an unknown subcommand was accepted: %+v", r)
@@ -194,8 +219,9 @@ func TestRunRowRefusesAnUnknownSubcommand(t *testing.T) {
 // fakeHost is the host service core gives a command: answers `get local_document` and `get node`.
 type fakeHost struct {
 	pb.UnimplementedCharlyServer
-	doc   []byte
-	nodes spec.NodeSet
+	doc       []byte
+	nodes     spec.NodeSet
+	hostPaths map[spec.HostPath]spec.Directory
 }
 
 func (f *fakeHost) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
@@ -213,6 +239,12 @@ func (f *fakeHost) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.Node != nil:
 		nodes := f.nodes
 		val.Node = &nodes
+	case key.HostPath != "":
+		dir := spec.Directory(key.HostPath)
+		if mapped, ok := f.hostPaths[key.HostPath]; ok {
+			dir = mapped
+		}
+		val.HostPath = dir
 	default:
 		return nil, fmt.Errorf("unexpected store key %s", in.GetGet())
 	}

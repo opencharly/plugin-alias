@@ -5,10 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/spec"
 )
 
 // command.go — the `charly alias` command rows (D-CLI-8). Core reads the command line by the plugin's
@@ -61,6 +60,10 @@ func runAlias(ctx context.Context, c sdk.Command, a aliasArgs) error {
 	if n != 1 {
 		return fmt.Errorf("alias: exactly one subcommand is needed, got %d", n)
 	}
+	exec, err := hostExecutor(ctx)
+	if err != nil {
+		return err
+	}
 	dest := ""
 	switch {
 	case a.List != nil:
@@ -74,7 +77,7 @@ func runAlias(ctx context.Context, c sdk.Command, a aliasArgs) error {
 	case a.Install != nil:
 		dest = a.Install.Dest
 	}
-	dir, err := expandDest(dest)
+	dir, err := resolveDest(ctx, exec, dest)
 	if err != nil {
 		return err
 	}
@@ -86,29 +89,27 @@ func runAlias(ctx context.Context, c sdk.Command, a aliasArgs) error {
 	case a.Uninstall != nil:
 		return uninstallAliases(c, dir, a.Uninstall.Deployment)
 	case a.Add != nil:
-		return addAlias(ctx, c, dir, a.Add)
+		return addAlias(ctx, c, exec, dir, a.Add)
 	default:
-		return installAliases(ctx, c, dir, a.Install.Deployment)
+		return installAliases(ctx, c, exec, dir, a.Install.Deployment)
 	}
 }
 
-// expandDest resolves the schema's dest default: "~" or "~/…" stands for the user's home directory. It holds no
-// default of its own: an empty dest is refused, and the schema's default fills it in through core (D-LAW-5).
-func expandDest(dest string) (string, error) {
+// resolveDest resolves a host path through core's `host_path` store (D-PROTO-24, D-STORE-13): a plugin starts
+// without an environment, so the place a `~` or root-token path names on charly's host is core's to say. It
+// holds no default of its own: the schema's default fills dest in through core (D-LAW-5).
+func resolveDest(ctx context.Context, exec *sdk.Executor, dest string) (string, error) {
 	if dest == "" {
 		return "", fmt.Errorf("alias: dest is empty; the schema's default is ~/.local/bin")
 	}
-	if dest == "~" || strings.HasPrefix(dest, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("alias: home directory: %w", err)
-		}
-		if dest == "~" {
-			return home, nil
-		}
-		return filepath.Join(home, dest[2:]), nil
+	val, err := exec.Get(ctx, spec.StoreKeyWire{HostPath: spec.HostPath(dest)})
+	if err != nil {
+		return "", fmt.Errorf("resolve dest %q: %w", dest, err)
 	}
-	return dest, nil
+	if val.HostPath == "" {
+		return "", fmt.Errorf("resolve dest %q: the host_path store answered no directory", dest)
+	}
+	return string(val.HostPath), nil
 }
 
 func listAliases(c sdk.Command, dest string) error {
@@ -164,11 +165,7 @@ func uninstallAliases(c sdk.Command, dest, deployment string) error {
 	return nil
 }
 
-func addAlias(ctx context.Context, c sdk.Command, dest string, a *aliasAdd) error {
-	exec, err := hostExecutor(ctx)
-	if err != nil {
-		return err
-	}
+func addAlias(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest string, a *aliasAdd) error {
 	doc, err := readLocalDocument(ctx, exec)
 	if err != nil {
 		return err
@@ -177,9 +174,6 @@ func addAlias(ctx context.Context, c sdk.Command, dest string, a *aliasAdd) erro
 		return err
 	}
 	command := a.Command
-	if command == "" {
-		command = a.Name
-	}
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return fmt.Errorf("creating directory %s: %w", dest, err)
 	}
@@ -194,11 +188,7 @@ func addAlias(ctx context.Context, c sdk.Command, dest string, a *aliasAdd) erro
 	return nil
 }
 
-func installAliases(ctx context.Context, c sdk.Command, dest, deployment string) error {
-	exec, err := hostExecutor(ctx)
-	if err != nil {
-		return err
-	}
+func installAliases(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest, deployment string) error {
 	aliases, err := deploymentAliases(ctx, exec, deployment)
 	if err != nil {
 		return err

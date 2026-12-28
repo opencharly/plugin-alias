@@ -19,7 +19,7 @@ core reads the command line by it.
 
 ```bash
 charly alias install <deployment>          # the aliases the deployment's stack declares
-charly alias add <name> <deployment> [command]
+charly alias add <name> <deployment> <command>
 charly alias list
 charly alias remove <name>
 charly alias uninstall <deployment>

@@ -19,7 +19,7 @@ Installing one is an explicit act on a host: the wrapper runs its command throug
 | Command | What it does |
 |---|---|
 | `charly alias install <deployment> [--dest DIR]` | Read the deployment from the local document, merge its stack's `alias:` maps, and write one wrapper per alias |
-| `charly alias add <name> <deployment> [command] [--dest DIR]` | Write one explicit wrapper for a command of a deployment |
+| `charly alias add <name> <deployment> <command> [--dest DIR]` | Write one explicit wrapper for a command of a deployment |
 | `charly alias list [--dest DIR]` | List the installed wrappers (name, deployment, command) |
 | `charly alias remove <name> [--dest DIR]` | Remove one wrapper that carries the `# charly-alias` marker |
 | `charly alias uninstall <deployment> [--dest DIR]` | Remove every wrapper installed for a deployment |

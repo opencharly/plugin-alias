@@ -1,5 +1,5 @@
 // Command serve is the plugin process: it serves the method table on the descriptors core hands it
-// (D-PROTO-2), or runs the command directly with no host service.
+// (D-PROTO-2). Direct invocation refuses every row, because the plugin has no CLI of its own.
 package main
 
 import (
