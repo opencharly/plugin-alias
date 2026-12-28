@@ -3,6 +3,7 @@ package alias
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -117,7 +118,9 @@ func listAliases(c sdk.Command, dest string) error {
 		return writeJSON(c, aliases)
 	}
 	for _, a := range aliases {
-		fmt.Fprintf(c.Stdout, "%s\t%s\t%s\n", a.Name, a.Deployment, a.Command)
+		if _, err := fmt.Fprintf(c.Stdout, "%s\t%s\t%s\n", a.Name, a.Deployment, a.Command); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -129,8 +132,8 @@ func removeAlias(c sdk.Command, dest, name string) error {
 	if c.Format == "json" {
 		return writeJSON(c, map[string]any{"name": name, "removed": true})
 	}
-	fmt.Fprintf(c.Stderr, "Removed alias %s\n", name)
-	return nil
+	_, err := fmt.Fprintf(c.Stderr, "Removed alias %s\n", name)
+	return err
 }
 
 func uninstallAliases(c sdk.Command, dest, deployment string) error {
@@ -139,6 +142,7 @@ func uninstallAliases(c sdk.Command, dest, deployment string) error {
 		return err
 	}
 	removed := []string{}
+	var unsaid error // what could not be printed, which leaves no alias behind
 	for _, a := range aliases {
 		if a.Deployment != deployment {
 			continue
@@ -148,14 +152,15 @@ func uninstallAliases(c sdk.Command, dest, deployment string) error {
 		}
 		removed = append(removed, a.Name)
 		if c.Format != "json" {
-			fmt.Fprintf(c.Stderr, "Removed %s\n", a.Name)
+			_, err := fmt.Fprintf(c.Stderr, "Removed %s\n", a.Name)
+			unsaid = errors.Join(unsaid, err)
 		}
 	}
 	if c.Format == "json" {
 		return writeJSON(c, map[string]any{"deployment": deployment, "removed": removed})
 	}
-	fmt.Fprintf(c.Stderr, "Removed %d alias(es) for %s\n", len(removed), deployment)
-	return nil
+	_, err = fmt.Fprintf(c.Stderr, "Removed %d alias(es) for %s\n", len(removed), deployment)
+	return errors.Join(unsaid, err)
 }
 
 func addAlias(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest string, a *aliasAdd) error {
@@ -177,8 +182,8 @@ func addAlias(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest strin
 	if c.Format == "json" {
 		return writeJSON(c, info)
 	}
-	fmt.Fprintf(c.Stderr, "Created alias %s -> %s (deployment: %s)\n", a.Name, command, a.Deployment)
-	return nil
+	_, err = fmt.Fprintf(c.Stderr, "Created alias %s -> %s (deployment: %s)\n", a.Name, command, a.Deployment)
+	return err
 }
 
 func installAliases(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest, deployment string) error {
@@ -191,26 +196,28 @@ func installAliases(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest
 		if c.Format == "json" {
 			return writeJSON(c, map[string]any{"deployment": deployment, "installed": installed})
 		}
-		fmt.Fprintf(c.Stderr, "No aliases defined for deployment %s\n", deployment)
-		return nil
+		_, err := fmt.Fprintf(c.Stderr, "No aliases defined for deployment %s\n", deployment)
+		return err
 	}
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return fmt.Errorf("creating directory %s: %w", dest, err)
 	}
+	var unsaid error // what could not be printed, which leaves no alias out
 	for _, a := range aliases {
 		if err := writeAliasScript(dest, a.Name, deployment, a.Command); err != nil {
 			return err
 		}
 		installed = append(installed, AliasInfo{Name: a.Name, Deployment: deployment, Command: a.Command})
 		if c.Format != "json" {
-			fmt.Fprintf(c.Stderr, "Installed %s -> %s\n", a.Name, a.Command)
+			_, err := fmt.Fprintf(c.Stderr, "Installed %s -> %s\n", a.Name, a.Command)
+			unsaid = errors.Join(unsaid, err)
 		}
 	}
 	if c.Format == "json" {
 		return writeJSON(c, map[string]any{"deployment": deployment, "installed": installed})
 	}
-	fmt.Fprintf(c.Stderr, "Installed %d alias(es) for %s\n", len(installed), deployment)
-	return nil
+	_, err = fmt.Fprintf(c.Stderr, "Installed %d alias(es) for %s\n", len(installed), deployment)
+	return errors.Join(unsaid, err)
 }
 
 // writeJSON writes v as one JSON document to the command's stdout (D-CLI-4).

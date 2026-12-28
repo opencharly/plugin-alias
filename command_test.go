@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc"
@@ -258,6 +259,10 @@ func (f *fakeHost) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	default:
 		return nil, fmt.Errorf("unexpected store key %s", in.GetGet())
 	}
+	// Core answers with a value of its definition, and so does this host (D-PROTO-6).
+	if err := climodel.ValidateGenerated("#StoreValue", val); err != nil {
+		return nil, err
+	}
 	raw, err := json.Marshal(val)
 	if err != nil {
 		return nil, err
@@ -274,26 +279,65 @@ func hostContext(t *testing.T, fake *fakeHost) context.Context {
 	return sdk.ContextWithExecutor(context.Background(), exec)
 }
 
+// loadNode is a node of the load, in the repository of the tests, with the nodes its body names.
+func loadNode(name spec.Ref, kind spec.Word, body spec.Opaque, names ...string) spec.LoadNode {
+	node := spec.LoadNode{Identity: name, Kind: kind, Repo: "opencharly/example", File: map[string]spec.Digest{},
+		Reference: map[string]spec.Ref{}, Body: body}
+	for _, name := range names {
+		node.Reference[name] = spec.Ref(name)
+	}
+	return node
+}
+
 // sampleHost is a local document with one pod deployment over a box, and the candy nodes of the load.
 func sampleHost() *fakeHost {
 	doc := []byte("web:\n  pod:\n    description: web\n    from: mybox\n")
 	nodes := spec.NodeSet{
-		"base": {Identity: "base", Kind: "candy", Body: spec.Opaque{
+		"base": loadNode("base", "candy", spec.Opaque{
 			"description": "base", "alias": map[string]any{"ll": map[string]any{}, "o": map[string]any{"command": "llama"}},
-		}},
-		"dep": {Identity: "dep", Kind: "candy", Body: spec.Opaque{
+		}),
+		"dep": loadNode("dep", "candy", spec.Opaque{
 			"description": "dep", "alias": map[string]any{"dep-tool": map[string]any{"command": "dt"}},
-		}},
-		"mybox": {Identity: "mybox", Kind: "candy",
-			Reference: map[string]spec.Ref{"base": "base", "dep": "dep"},
-			Body: spec.Opaque{
-				"description": "mybox", "from": "base", "require": []any{"dep"},
-				"alias": map[string]any{"o": map[string]any{"command": "ollama"}, "own": map[string]any{}},
-				"inner": map[string]any{"description": "inner"},
-			}},
-		"mybox.inner": {Identity: "mybox.inner", Kind: "candy", Body: spec.Opaque{
+		}),
+		"mybox": loadNode("mybox", "candy", spec.Opaque{
+			"description": "mybox", "from": "base", "require": []any{"dep"},
+			"alias": map[string]any{"o": map[string]any{"command": "ollama"}, "own": map[string]any{}},
+			"inner": map[string]any{"description": "inner"},
+		}, "base", "dep"),
+		"mybox.inner": loadNode("mybox.inner", "candy", spec.Opaque{
 			"description": "inner", "alias": map[string]any{"inn": map[string]any{}},
-		}},
+		}),
 	}
 	return &fakeHost{doc: doc, nodes: nodes}
+}
+
+// closedOutput refuses every write, as the output of a command does whose reader is gone.
+type closedOutput struct{}
+
+func (closedOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// TestAnOutputThatRefusesIsAnError proves that no row says it succeeded where its report could not be printed, and
+// that `install` and `uninstall` still write and remove every alias.
+func TestAnOutputThatRefusesIsAnError(t *testing.T) {
+	ctx, dir := hostContext(t, sampleHost()), t.TempDir()
+	c := sdk.Command{Stdout: closedOutput{}, Stderr: closedOutput{}}
+	for _, row := range []struct {
+		name string
+		args aliasArgs
+		left int
+	}{
+		{"install", aliasArgs{Install: &aliasInstall{Deployment: "web", Dest: dir}}, 5},
+		{"add", aliasArgs{Add: &aliasAdd{Name: "x", Deployment: "web", Command: "x", Dest: dir}}, 6},
+		{"list", aliasArgs{List: &aliasList{Dest: dir}}, 6},
+		{"remove", aliasArgs{Remove: &aliasRemove{Name: "x", Dest: dir}}, 5},
+		{"uninstall", aliasArgs{Uninstall: &aliasUninstall{Deployment: "web", Dest: dir}}, 0},
+	} {
+		if err := runAlias(ctx, c, row.args); !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("%s: the error is %v, not the one of its output", row.name, err)
+		}
+		left, err := listAliasScripts(dir)
+		if err != nil || len(left) != row.left {
+			t.Errorf("%s leaves %d aliases and %v, want %d", row.name, len(left), err, row.left)
+		}
+	}
 }

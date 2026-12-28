@@ -14,7 +14,7 @@ import "github.com/opencharly/spec/schema"
 }
 
 // The command `install`: the aliases the stack of a deployment declares.
-#AliasInstallCommand: {
+#AliasInstallCommand: schema.#CommandRow & {
 	deadline: "1m"
 	mutates:  true
 	argument: #AliasInstallArg
@@ -34,7 +34,7 @@ import "github.com/opencharly/spec/schema"
 }
 
 // The command `add`: one explicit host alias for a deployment.
-#AliasAddCommand: {
+#AliasAddCommand: schema.#CommandRow & {
 	deadline: "1m"
 	mutates:  true
 	argument: #AliasAddArg
@@ -48,7 +48,7 @@ import "github.com/opencharly/spec/schema"
 }
 
 // The command `list`: the installed aliases.
-#AliasListCommand: {
+#AliasListCommand: schema.#CommandRow & {
 	deadline: "1m"
 	mutates:  false
 	argument: #AliasListArg
@@ -63,7 +63,7 @@ import "github.com/opencharly/spec/schema"
 }
 
 // The command `remove`: one installed alias.
-#AliasRemoveCommand: {
+#AliasRemoveCommand: schema.#CommandRow & {
 	deadline: "1m"
 	mutates:  true
 	argument: #AliasRemoveArg
@@ -79,7 +79,7 @@ import "github.com/opencharly/spec/schema"
 }
 
 // The command `uninstall`: every alias installed for a deployment.
-#AliasUninstallCommand: {
+#AliasUninstallCommand: schema.#CommandRow & {
 	deadline: "1m"
 	mutates:  true
 	argument: #AliasUninstallArg
