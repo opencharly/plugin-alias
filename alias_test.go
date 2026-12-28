@@ -8,7 +8,7 @@ import (
 )
 
 func TestGenerateAliasScript(t *testing.T) {
-	script := generateAliasScript("openclaw", "openclaw")
+	script := generateAliasScript("web", "ollama")
 
 	if !strings.HasPrefix(script, "#!/bin/sh\n") {
 		t.Error("script should start with shebang")
@@ -16,31 +16,27 @@ func TestGenerateAliasScript(t *testing.T) {
 	if !strings.Contains(script, aliasMarker) {
 		t.Error("script should contain charly-alias marker")
 	}
-	if !strings.Contains(script, "# box: openclaw") {
-		t.Error("script should contain box metadata")
+	if !strings.Contains(script, "# deployment: web") {
+		t.Error("script should contain deployment metadata")
 	}
-	if !strings.Contains(script, "# command: openclaw") {
+	if !strings.Contains(script, "# command: ollama") {
 		t.Error("script should contain command metadata")
 	}
-	if !strings.Contains(script, `exec charly shell openclaw -c "$c"`) {
-		t.Errorf("script should contain exec charly shell line, got:\n%s", script)
+	if !strings.Contains(script, `exec charly cmd web ollama "$@"`) {
+		t.Errorf("script should run the command through charly cmd, got:\n%s", script)
 	}
-	if !strings.Contains(script, `_charly_q()`) {
-		t.Error("script should contain _charly_q quoting helper")
-	}
-	if strings.Contains(script, "_exec") {
-		t.Error("script should not contain _exec")
+	if strings.Contains(script, "charly shell") {
+		t.Errorf("script must not run charly shell, got:\n%s", script)
 	}
 }
 
 func TestWriteAndListAliasScripts(t *testing.T) {
 	dir := t.TempDir()
 
-	if err := writeAliasScript(dir, "mycmd", "myimage", "mycommand"); err != nil {
+	if err := writeAliasScript(dir, "mycmd", "web", "mycommand"); err != nil {
 		t.Fatalf("writeAliasScript() error = %v", err)
 	}
 
-	// Check file permissions
 	path := filepath.Join(dir, "mycmd")
 	info, err := os.Stat(path)
 	if err != nil {
@@ -50,7 +46,6 @@ func TestWriteAndListAliasScripts(t *testing.T) {
 		t.Errorf("file mode = %o, want 0755", info.Mode().Perm())
 	}
 
-	// List should find it
 	aliases, err := listAliasScripts(dir)
 	if err != nil {
 		t.Fatalf("listAliasScripts() error = %v", err)
@@ -61,8 +56,8 @@ func TestWriteAndListAliasScripts(t *testing.T) {
 	if aliases[0].Name != "mycmd" {
 		t.Errorf("alias name = %q, want %q", aliases[0].Name, "mycmd")
 	}
-	if aliases[0].Box != "myimage" {
-		t.Errorf("alias box = %q, want %q", aliases[0].Box, "myimage")
+	if aliases[0].Deployment != "web" {
+		t.Errorf("alias deployment = %q, want %q", aliases[0].Deployment, "web")
 	}
 	if aliases[0].Command != "mycommand" {
 		t.Errorf("alias command = %q, want %q", aliases[0].Command, "mycommand")
@@ -71,40 +66,30 @@ func TestWriteAndListAliasScripts(t *testing.T) {
 
 func TestRemoveAliasScript(t *testing.T) {
 	dir := t.TempDir()
-
-	if err := writeAliasScript(dir, "mycmd", "myimage", "mycommand"); err != nil {
+	if err := writeAliasScript(dir, "mycmd", "web", "mycommand"); err != nil {
 		t.Fatalf("writeAliasScript() error = %v", err)
 	}
-
 	if err := removeAliasScript(dir, "mycmd"); err != nil {
 		t.Fatalf("removeAliasScript() error = %v", err)
 	}
-
-	// Should be gone
-	path := filepath.Join(dir, "mycmd")
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "mycmd")); !os.IsNotExist(err) {
 		t.Error("file should be removed")
 	}
 }
 
 func TestRemoveAliasScriptNotCharlyAlias(t *testing.T) {
 	dir := t.TempDir()
-
-	// Write a non-charly file
 	path := filepath.Join(dir, "notmine")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\necho hello\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-
 	err := removeAliasScript(dir, "notmine")
 	if err == nil {
 		t.Error("expected error when removing non-charly alias")
 	}
-	if !strings.Contains(err.Error(), "not an charly alias") {
+	if !strings.Contains(err.Error(), "not a charly alias") {
 		t.Errorf("unexpected error: %v", err)
 	}
-
-	// File should still exist
 	if _, err := os.Stat(path); err != nil {
 		t.Error("file should not be removed")
 	}
@@ -112,7 +97,6 @@ func TestRemoveAliasScriptNotCharlyAlias(t *testing.T) {
 
 func TestRemoveAliasScriptNotFound(t *testing.T) {
 	dir := t.TempDir()
-
 	err := removeAliasScript(dir, "nonexistent")
 	if err == nil {
 		t.Error("expected error for missing alias")
@@ -123,9 +107,7 @@ func TestRemoveAliasScriptNotFound(t *testing.T) {
 }
 
 func TestListAliasScriptsEmptyDir(t *testing.T) {
-	dir := t.TempDir()
-
-	aliases, err := listAliasScripts(dir)
+	aliases, err := listAliasScripts(t.TempDir())
 	if err != nil {
 		t.Fatalf("listAliasScripts() error = %v", err)
 	}

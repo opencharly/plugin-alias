@@ -1,47 +1,43 @@
 # plugin-alias
 
-Host command aliases for OpenCharly — the `charly alias` CLI.
+Host command aliases for OpenCharly — the `charly alias` CLI (`subcommand:alias`).
 
-`charly alias add/install/list/remove/uninstall` create and manage
-`~/.local/bin` wrapper scripts that shell into a box (each wrapper runs
-`charly shell <box> -c "<command> …"`), so a box's tools become reachable as
-plain host commands. The plugin is compiled into charly (`command:alias`) and
-dispatches in-process; `add` (an image-exists guard) and `install` (reads the
-baked `ai.opencharly.alias` label) reach the host over the generic
-`HostBuild("cli")` reverse channel. Placement is invisible: the same provider
-compiles in or serves out-of-process.
+A candy declares the host aliases a box's stack carries under `alias:` (D-CANDY-12). Installing one is
+an explicit act on a host: `charly alias` writes a wrapper script to `~/.local/bin` (or `--dest`) that
+runs the alias's command through `charly cmd <deployment> <command>` (D-CLI-3).
 
 ## What it provides
 
-| Capability | Surface |
-|---|---|
-| `command:alias` | `charly alias add` · `install` · `list` · `remove` · `uninstall` |
+| Key | Word | Rows |
+|---|---|---|
+| `subcommand` | `alias` | `add` · `install` · `list` · `remove` · `uninstall` |
+
+The command's grammar is its own typed definition, `#AliasSubcommand` in `schema/alias.cue` (D-CLI-8);
+core reads the command line by it.
 
 ## How to use it
 
-The command is compiled in — no candy composition is needed:
-
 ```bash
-charly alias add <box> <name> <command...>
-charly alias install <box>
+charly alias install <deployment>          # the aliases the deployment's stack declares
+charly alias add <name> <deployment> <command>
 charly alias list
 charly alias remove <name>
-charly alias uninstall <box>
+charly alias uninstall <deployment>
 ```
+
+Each wrapper runs `charly cmd <deployment> <command> "$@"`, forwarding every argument as typed.
 
 ## Layout
 
-- `candy/plugin-alias/` — the plugin module: `plugin.go` (the provider +
-  `NewMeta`), `alias.go` (the command tree + handlers), `cmd/serve/main.go`.
-  The capability carries no `InputDef` and ships no CUE schema.
-- `candy/plugin-alias/charly.yml` — the `plugin-alias:` candy entity (`plugin:`
-  block, `plan:` check).
-- `charly.yml` — the root project manifest (`discover: candy`).
+- `charly.yml` — the plugin candy at the repository root (`module:`, `provide:`, `need:`, `step:`).
+- `plugin.go` — `NewMeta()` / `NewServer()` and the `run` row of `subcommand:alias`.
+- `command.go` — the command rows; `alias.go` — wrapper scripts; `stack.go` — the deployment and stack
+  read through the host `local_document` and `node` stores.
+- `schema/alias.cue` — `#AliasSubcommand`.
+- `.agents/skills/alias/SKILL.md` — the owning skill, projected from the candy's `skill:` node.
 - `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
 
 ## Related
 
-- Owning skill: `/charly-automation:alias` — the host command-alias surface, projected
-  from this candy's own `skill:` entity; the body is `.agents/skills/alias/SKILL.md`.
-- `/charly-internals:plugin` — the plugin/provider model.
+- Owning skill: `/charly-automation:alias`.
 - [`opencharly/charly`](https://github.com/opencharly/charly) — the charly CLI.
