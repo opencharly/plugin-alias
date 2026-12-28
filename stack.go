@@ -129,10 +129,6 @@ func deploymentAliases(ctx context.Context, exec *sdk.Executor, deployment strin
 			return nil, fmt.Errorf("deployment %q: the candy %q is not in the load", deployment, ref)
 		}
 	}
-	for name, command := range aliasMap(body["alias"]) {
-		r.aliases[name] = command
-	}
-
 	names := make([]string, 0, len(r.aliases))
 	for name := range r.aliases {
 		names = append(names, name)
@@ -162,8 +158,12 @@ func (r *stackResolver) walk(name string) error {
 		if t == "" {
 			return fmt.Errorf("node %q: its from reference %q is not resolved by the load", name, from)
 		}
-		if err := r.walk(t); err != nil {
-			return err
+		// A from: chain ends at a source or a capture/instance of another kind, which carries no aliases;
+		// only the candy and box nodes of the load are walked.
+		if _, ok := r.nodes[t]; ok {
+			if err := r.walk(t); err != nil {
+				return err
+			}
 		}
 	}
 	for _, ref := range refList(body["require"]) {

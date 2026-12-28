@@ -2,12 +2,15 @@ package schema
 
 import "github.com/opencharly/spec/schema"
 
+// The destination directory of a wrapper script: a host path, defaulting to `~/.local/bin`.
+#AliasDest: *"~/.local/bin" | schema.#HostPath
+
 // The arguments of `charly alias install`.
 #AliasInstallArg: {
 	// The deployment whose stack's aliases are installed.
-	deployment!: string & !=""
+	deployment!: schema.#Name
 	// Where the wrapper scripts are written.
-	dest: *"~/.local/bin" | string
+	dest: #AliasDest
 }
 
 // The command `install`: the aliases the stack of a deployment declares.
@@ -21,13 +24,13 @@ import "github.com/opencharly/spec/schema"
 // The arguments of `charly alias add`.
 #AliasAddArg: {
 	// The alias name, the command on the host.
-	name!: string & !=""
+	name!: schema.#Name
 	// The deployment the alias runs the command in.
-	deployment!: string & !=""
+	deployment!: schema.#Name
 	// The command inside the deployment (default: the alias name).
-	command?: string & !=""
+	command?: schema.#Name
 	// Where the wrapper script is written.
-	dest: *"~/.local/bin" | string
+	dest: #AliasDest
 }
 
 // The command `add`: one explicit host alias for a deployment.
@@ -41,7 +44,7 @@ import "github.com/opencharly/spec/schema"
 // The arguments of `charly alias list`.
 #AliasListArg: {
 	// Where the wrapper scripts are.
-	dest: *"~/.local/bin" | string
+	dest: #AliasDest
 }
 
 // The command `list`: the installed aliases.
@@ -54,9 +57,9 @@ import "github.com/opencharly/spec/schema"
 // The arguments of `charly alias remove`.
 #AliasRemoveArg: {
 	// The alias name to remove.
-	name!: string & !=""
+	name!: schema.#Name
 	// Where the wrapper script is.
-	dest: *"~/.local/bin" | string
+	dest: #AliasDest
 }
 
 // The command `remove`: one installed alias.
@@ -70,9 +73,9 @@ import "github.com/opencharly/spec/schema"
 // The arguments of `charly alias uninstall`.
 #AliasUninstallArg: {
 	// The deployment whose aliases are removed.
-	deployment!: string & !=""
+	deployment!: schema.#Name
 	// Where the wrapper scripts are.
-	dest: *"~/.local/bin" | string
+	dest: #AliasDest
 }
 
 // The command `uninstall`: every alias installed for a deployment.

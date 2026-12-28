@@ -38,7 +38,7 @@ Canonical files:
 - One word `alias`: `provide: {subcommand: {alias: {}}}`. Core reads the command line by
   `#AliasSubcommand` from the plugin's CUE module (D-SCH-10).
 - `install` and `add` read the host through the `local_document` and `node` stores; the candy lists
-  those rows under `need: host:`. No `HostBuild("cli")`, no `charly box labels`, no `charly shell`.
+  those rows under `need: host:`. The plugin reads no image label and runs no shell in a box.
 - The wrapper runs `charly cmd <deployment> <command> "$@"` (D-CANDY-12, D-CLI-3).
 
 ## Landing

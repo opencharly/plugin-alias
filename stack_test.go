@@ -114,3 +114,35 @@ func TestAReferenceIsNotSearchedBySuffix(t *testing.T) {
 		t.Fatal("a reference to a node the load does not name exactly was resolved")
 	}
 }
+
+// TestFromChainEndsAtASource proves a box whose from: chain ends at a source (a node of another kind, absent from
+// the candy node set) still installs: the source carries no aliases and ends that branch (D-VAL-2, D-PROTO-21).
+func TestFromChainEndsAtASource(t *testing.T) {
+	host := sampleHost()
+	nodes := spec.NodeSet{}
+	for k, n := range host.nodes {
+		nodes[k] = n
+	}
+	base := nodes["base"]
+	body := spec.Opaque{}
+	for k, v := range base.Body {
+		body[k] = v
+	}
+	body["from"] = "ubuntu-source"
+	base.Body = body
+	base.Reference = map[string]spec.Ref{"ubuntu-source": "ubuntu-source"}
+	nodes["base"] = base
+	host.nodes = nodes
+	ctx := hostContext(t, host)
+	exec, err := sdk.ExecutorForInvoke(ctx, Module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := deploymentAliases(ctx, exec, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("deploymentAliases(web) = %+v, want the five aliases of the box stack", got)
+	}
+}

@@ -5,7 +5,6 @@ package alias
 
 import (
 	"context"
-	"embed"
 	"fmt"
 	"os"
 
@@ -17,11 +16,9 @@ import (
 // Module is the plugin's Go module and the module its describe names (D-PROTO-5).
 const Module = "github.com/opencharly/plugin-alias"
 
-//go:embed schema/*.cue
-var schemaFS embed.FS
-
-// NewMeta returns the describe half of this plugin's CharlyServer: its subcommand key (`subcommand:alias`,
-// the `run` row) and the plugin's CUE schema.
+// NewMeta returns the describe half of this plugin's CharlyServer: the module and the methods per key, and
+// nothing else (D-PROTO-5) — here the subcommand key `alias` with its `run` row. Core reads the plugin's CUE
+// module from its repository (D-SCH-8).
 func NewMeta() *sdk.Meta {
 	d := spec.DescribeOutput{Module: Module}
 	d.Method.Subcommand = map[string][]spec.Word{"alias": {"run"}}
