@@ -341,3 +341,12 @@ func TestAnOutputThatRefusesIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// TestTheHostRefusesAnAnswerCoreCannotGive proves that a node of a test which breaks its definition fails that test.
+func TestTheHostRefusesAnAnswerCoreCannotGive(t *testing.T) {
+	host := &fakeHost{nodes: spec.NodeSet{"base": {Identity: "base", Kind: "candy"}}}
+	_, err := host.Get(context.Background(), &pb.GetInput{Get: []byte(`{"node":{}}`)})
+	if err == nil || !strings.Contains(err.Error(), "#StoreValue: node.base.") {
+		t.Fatalf("the error is %v, want one that names the node", err)
+	}
+}
