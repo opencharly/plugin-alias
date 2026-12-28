@@ -120,7 +120,7 @@ func TestAReferenceIsNotSearchedBySuffix(t *testing.T) {
 func TestDeploymentFromASourceHasNoAliases(t *testing.T) {
 	host := sampleHost()
 	host.doc = []byte("web:\n  pod:\n    description: web\n    from: ubuntu-source\n")
-	host.nodes = spec.NodeSet{"ubuntu-source": {Identity: "ubuntu-source", Kind: "source", Body: spec.Opaque{}}}
+	host.nodes = spec.NodeSet{"ubuntu-source": loadNode("ubuntu-source", "source", spec.Opaque{})}
 	ctx := hostContext(t, host)
 	exec, _ := sdk.ExecutorForInvoke(ctx, Module)
 	got, err := deploymentAliases(ctx, exec, "web")
@@ -141,8 +141,8 @@ func TestDeploymentFromAnInstanceFollowsItsBox(t *testing.T) {
 	for k, n := range host.nodes {
 		nodes[k] = n
 	}
-	nodes["base-instance"] = spec.LoadNode{Identity: "base-instance", Kind: "pod",
-		Reference: map[string]spec.Ref{"mybox": "mybox"}, Body: spec.Opaque{"description": "inst", "from": "mybox"}}
+	nodes["base-instance"] = loadNode("base-instance", "pod",
+		spec.Opaque{"description": "inst", "from": "mybox"}, "mybox")
 	host.nodes = nodes
 	ctx := hostContext(t, host)
 	exec, _ := sdk.ExecutorForInvoke(ctx, Module)
@@ -172,7 +172,7 @@ func TestFromChainEndsAtASource(t *testing.T) {
 	base.Body = body
 	base.Reference = map[string]spec.Ref{"ubuntu-source": "ubuntu-source"}
 	nodes["base"] = base
-	nodes["ubuntu-source"] = spec.LoadNode{Identity: "ubuntu-source", Kind: "source", Body: spec.Opaque{}}
+	nodes["ubuntu-source"] = loadNode("ubuntu-source", "source", spec.Opaque{})
 	host.nodes = nodes
 	ctx := hostContext(t, host)
 	exec, err := sdk.ExecutorForInvoke(ctx, Module)
