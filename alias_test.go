@@ -146,3 +146,32 @@ func TestListAliasScriptsPassesOverWhatIsNoWrapper(t *testing.T) {
 		t.Fatalf("listAliasScripts() = %+v, %v; want the one wrapper", got, err)
 	}
 }
+
+// A wrapper replaces nothing but a wrapper of its own deployment (D-CANDY-12).
+func TestWriteAliasScriptKeepsWhatIsNotItsOwn(t *testing.T) {
+	dir := t.TempDir()
+	own := "#!/bin/sh\necho my own program\n"
+	if err := os.WriteFile(filepath.Join(dir, "tool"), []byte(own), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tool", "link"} {
+		if err := writeAliasScript(dir, name, "web", "run"); err == nil {
+			t.Errorf("%s was replaced", name)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "tool")); err != nil || string(b) != own {
+		t.Errorf("tool reads %q, %v", b, err)
+	}
+	if err := writeAliasScript(dir, "w", "web", "run"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAliasScript(dir, "w", "web", "serve"); err != nil {
+		t.Errorf("a deployment's own wrapper is written again: %v", err)
+	}
+	if err := writeAliasScript(dir, "w", "other", "run"); err == nil {
+		t.Error("another deployment's wrapper was replaced")
+	}
+}

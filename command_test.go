@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -348,5 +350,22 @@ func TestTheHostRefusesAnAnswerCoreCannotGive(t *testing.T) {
 	_, err := host.Get(context.Background(), &pb.GetInput{Get: []byte(`{"node":{}}`)})
 	if err == nil || !strings.Contains(err.Error(), "#StoreValue: node.base.") {
 		t.Fatalf("the error is %v, want one that names the node", err)
+	}
+}
+
+// `install` checks every name before it writes one: a later name the user holds installs nothing (D-CANDY-12).
+func TestInstallWritesNothingWhereALaterNameIsTaken(t *testing.T) {
+	ctx, dir := hostContext(t, sampleHost()), t.TempDir()
+	mine := []byte("#!/bin/sh\necho my own program\n")
+	if err := os.WriteFile(filepath.Join(dir, "own"), mine, 0755); err != nil {
+		t.Fatal(err)
+	}
+	c := sdk.Command{Stdout: io.Discard, Stderr: io.Discard}
+	if err := runAlias(ctx, c, aliasArgs{Install: &aliasInstall{Deployment: "web", Dest: dir}}); err == nil {
+		t.Fatal("install replaced a file of the user's")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("the directory holds %v, %v", entries, err)
 	}
 }

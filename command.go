@@ -202,6 +202,11 @@ func installAliases(ctx context.Context, c sdk.Command, exec *sdk.Executor, dest
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return fmt.Errorf("creating directory %s: %w", dest, err)
 	}
+	for _, a := range aliases { // all names first: a refusal installs none
+		if err := freeAliasPath(dest, a.Name, deployment); err != nil {
+			return err
+		}
+	}
 	var unsaid error // what could not be printed, which leaves no alias out
 	for _, a := range aliases {
 		if err := writeAliasScript(dest, a.Name, deployment, a.Command); err != nil {
