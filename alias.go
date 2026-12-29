@@ -33,8 +33,33 @@ exec charly cmd %s %s "$@"
 `, aliasMarker, deployment, command, deployment, command)
 }
 
-// writeAliasScript writes a wrapper script to dir/name with mode 0755.
+// freeAliasPath refuses a name at which anything stands that is no wrapper of this deployment: the directory is the
+// user's own, and what is there belongs to them or to another deployment.
+func freeAliasPath(dir, name, deployment string) error {
+	path := filepath.Join(dir, name)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	found, err := parseAliasScript(path)
+	switch {
+	case err != nil:
+		return err
+	case found == nil:
+		return fmt.Errorf("%s exists and is no charly alias: it stays as it is", path)
+	case found.Deployment != deployment:
+		return fmt.Errorf("%s is an alias of deployment %s: it stays as it is until that alias is removed", path, found.Deployment)
+	}
+	return nil
+}
+
+// writeAliasScript writes a wrapper script to dir/name with mode 0755, over nothing but a wrapper of the same
+// deployment.
 func writeAliasScript(dir, name, deployment, command string) error {
+	if err := freeAliasPath(dir, name, deployment); err != nil {
+		return err
+	}
 	path := filepath.Join(dir, name)
 	content := generateAliasScript(deployment, command)
 	if err := os.WriteFile(path, []byte(content), 0755); err != nil {
