@@ -2,7 +2,11 @@ package alias
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,14 +93,30 @@ func listAliasScripts(dir string) ([]AliasInfo, error) {
 	return aliases, nil
 }
 
-// parseAliasScript reads a file and extracts alias metadata if it has the marker.
+// wrapperLimit is more than any wrapper generateAliasScript writes, whose three names are #Name words and a node
+// identity. No more of a file is read: the directory is the user's own, and holds programs of any size.
+const wrapperLimit = 4096
+
+// parseAliasScript reads a file and extracts alias metadata if it has the marker. What is no file, a link that leads
+// nowhere included, is no wrapper.
 func parseAliasScript(path string) (*AliasInfo, error) {
-	data, err := os.ReadFile(path)
+	of, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !of.Mode().IsRegular()) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	head, err := io.ReadAll(io.LimitReader(file, wrapperLimit))
+	if err := errors.Join(err, file.Close()); err != nil {
+		return nil, err
+	}
 
-	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	scanner := bufio.NewScanner(bytes.NewReader(head))
 	var hasMarker bool
 	var deployment, command string
 

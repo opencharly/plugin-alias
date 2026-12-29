@@ -3,11 +3,8 @@ repo: opencharly/plugin-alias
 # The plugin-alias repository: the one plugin candy serving the `alias` word (D-PLUG-1).
 #
 # A first-party command plugin whose candy is the repository root's charly.yml (DESIGN §4.1):
-# `module:` names the Go module that serves it, `provide:` is its manifest (the one word `alias`,
-# D-PROTO-5), and `need:` lists the host rows its command reads under the `served_command` permit
-# (D-ROLE-7): the local document that names the deployment, and the candy nodes of the load that
-# compose its stack. The command also reads the `host_path` store, which permits `always` and so is
-# not listed under `need:`.
+# `module:` names the Go module that serves it, and `provide:` is its manifest (the one word `alias`,
+# D-PROTO-5).
 plugin-alias:
     description: |-
         The plugin serving `subcommand:alias`, the `charly alias` command: the host command aliases a
@@ -20,8 +17,6 @@ plugin-alias:
     module: github.com/opencharly/plugin-alias
     provide:
         subcommand: {alias: {}}
-    need:
-        host: {local_document: {}, node: {}}
     step:
         - check: the alias command is one Go module at the repository root with its typed command definition
           command: |

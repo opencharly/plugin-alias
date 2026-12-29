@@ -24,9 +24,6 @@ func TestPluginCandyIsAtTheRepositoryRoot(t *testing.T) {
 	if !strings.Contains(string(manifest), "subcommand: {alias: {}}") {
 		t.Error("charly.yml must provide the one `subcommand: {alias: {}}` word")
 	}
-	if !strings.Contains(string(manifest), "host: {local_document: {}, node: {}}") {
-		t.Error("charly.yml must list the host rows the command reads under `need: host:`")
-	}
 	if !strings.HasPrefix(string(gomod), "module github.com/opencharly/plugin-alias\n") {
 		t.Errorf("go.mod must declare the root module, got %q", strings.SplitN(string(gomod), "\n", 2)[0])
 	}

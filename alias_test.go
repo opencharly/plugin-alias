@@ -125,3 +125,24 @@ func TestListAliasScriptsNonexistentDir(t *testing.T) {
 		t.Errorf("expected 0 aliases, got %d", len(aliases))
 	}
 }
+
+// The directory of the wrappers is the user's own: what else is in it stops no listing.
+func TestListAliasScriptsPassesOverWhatIsNoWrapper(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeAliasScript(dir, "mine", "app", "run"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a-binary"), []byte("\x7fELF"+strings.Repeat("\x00", 1<<17)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "a-directory")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := listAliasScripts(dir)
+	if err != nil || len(got) != 1 || got[0].Name != "mine" {
+		t.Fatalf("listAliasScripts() = %+v, %v; want the one wrapper", got, err)
+	}
+}

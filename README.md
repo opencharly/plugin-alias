@@ -29,7 +29,7 @@ Each wrapper runs `charly cmd <deployment> <command> "$@"`, forwarding every arg
 
 ## Layout
 
-- `charly.yml` — the plugin candy at the repository root (`module:`, `provide:`, `need:`, `step:`).
+- `charly.yml` — the plugin candy at the repository root (`module:`, `provide:`, `step:`).
 - `plugin.go` — `NewMeta()` / `NewServer()` and the `run` row of `subcommand:alias`.
 - `command.go` — the command rows; `alias.go` — wrapper scripts; `stack.go` — the deployment and stack
   read through the host `local_document` and `node` stores.
