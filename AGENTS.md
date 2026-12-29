@@ -2,7 +2,7 @@
 
 Standalone plugin repo owning the `charly alias` command (`subcommand:alias`). The plugin is the
 Go module `github.com/opencharly/plugin-alias` at the repository root, and the root `charly.yml` is
-its plugin candy: `module:`, `provide:` and the `step:` checks (DESIGN §4.1).
+its plugin candy: `module:`, `provide:` and the `step:` checks (D-PLUG-12).
 
 Canonical files:
 
