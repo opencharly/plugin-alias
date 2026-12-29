@@ -6,7 +6,7 @@ its plugin candy: `module:`, `provide:` and the `step:` checks (DESIGN §4.1).
 
 Canonical files:
 
-- `charly.yml` — the `plugin-alias:` plugin candy (`module:`, `provide:`, `need:`, `step:`) and the
+- `charly.yml` — the `plugin-alias:` plugin candy (`module:`, `provide:`, `step:`) and the
   `alias` skill node.
 - `plugin.go` — `NewMeta()` / `NewServer()` and the `run` row of `subcommand:alias`.
 - `command.go` — the five command rows (`add`, `install`, `list`, `remove`, `uninstall`).
@@ -37,8 +37,8 @@ Canonical files:
 
 - One word `alias`: `provide: {subcommand: {alias: {}}}`. Core reads the command line by
   `#AliasSubcommand` from the plugin's CUE module (D-SCH-10).
-- `install` and `add` read the host through the `local_document` and `node` stores; the candy lists
-  those rows under `need: host:`. The plugin reads no image label and runs no shell in a box.
+- `install` and `add` read the host through the `local_document` and `node` stores. The plugin reads
+  no image label and runs no shell in a box.
 - The wrapper runs `charly cmd <deployment> <command> "$@"` (D-CANDY-12, D-CLI-3).
 
 ## Landing
