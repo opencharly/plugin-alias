@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestPluginCandyIsAtTheRepositoryRoot pins DESIGN §4.1: the plugin candy sits at the root of its
+// TestPluginCandyIsAtTheRepositoryRoot pins D-PLUG-12: the plugin candy sits at the root of its
 // repository, its module is the root go.mod, it provides the one `subcommand: alias` word, and no
 // second manifest lives in a nested candy directory.
 func TestPluginCandyIsAtTheRepositoryRoot(t *testing.T) {
