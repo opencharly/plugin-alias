@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	cuelang.org/go v0.18.1
-	github.com/opencharly/sdk v0.2026363.747
-	github.com/opencharly/spec v0.2026363.1532
+	github.com/opencharly/sdk v0.2026365.814
+	github.com/opencharly/spec v0.2026365.209
 	go.yaml.in/yaml/v4 v4.0.0
 	google.golang.org/grpc v1.86.0
 )
