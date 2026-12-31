@@ -3,7 +3,7 @@ module github.com/opencharly/plugin-alias
 go 1.27.5
 
 require (
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	github.com/opencharly/sdk v0.2026363.747
 	github.com/opencharly/spec v0.2026363.1532
 	go.yaml.in/yaml/v4 v4.0.0
